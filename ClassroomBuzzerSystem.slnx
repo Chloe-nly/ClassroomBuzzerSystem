@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="ClassroomBuzzerClient/ClassroomBuzzerClient.csproj" />
+  <Project Path="ClassroomBuzzerServer/ClassroomBuzzerServer.csproj" />
+</Solution>

@@ -1,0 +1,751 @@
+PAGES: 22
+
+===== PAGE 1 =====
+基于 TCP 通信的课堂抢答与答题互动系统
+详细设计方案 V4.1
+Server Console + Multi-Form Role-based WinForms Client 架构
+问答题抢答 + 选择题全员作答 | 三窗体客户端与实时课堂可视化增强
+课程作业设计文档 | C# 网络应用编程
+说明：项目名称不再使用“局域网”，系统仍支持本机或同一网络环境下的 C/S 演示。
+课堂抢答与答题互动系统 - 设计文档 V4.1
+
+===== PAGE 2 =====
+一、V4.1 修订说明
+V4.1 是在 V3.2.2 基础上的 UI 与窗体设计增强版，不改变通信协议、数据库结构、核心业务流程和“Server Console
+集中处理业务与数据库”的架构原则。主要修订如下：
+ 明确 ClassroomBuzzerClient 采用 LoginForm、TeacherForm、StudentForm 三个独立 WinForms 窗体，分
+别完成登录、教师控制和学生互动。
+ 新增 ClientService 通信服务类，由三个窗体共享同一个 TcpClient 连接，避免登录成功后重复连接服务器。
+ LoginForm 改为品牌化登录界面，仅负责服务器连接与角色认证，不显示在线用户、排行榜和答题记录。
+ TeacherForm 升级为“实时课堂控制台”，增加提交进度、选项分布、正确率、排行榜等课堂数据可视化区
+域。
+ StudentForm 升级为“互动答题舞台”，突出当前题目、倒计时、立即抢答或提交答案、个人状态和排名反
+馈。
+ 教师端与学生端采用不同视觉体系：教师端使用稳重青绿色，学生端使用明亮蓝色；Server Console 继续使用黑
+底系统日志。
+ UI 仍使用 WinForms 标准控件、Chart/GDI+、Timer、Dock/Anchor 等方式实现，保证设计效果可落地、可演
+示。
+二、项目定位与设计目标
+本系统面向课堂互动场景，基于 TCP 通信实现教师与学生之间的实时互动。系统支持两类题型：问答题采用抢
+答模式，选择题采用全员作答模式。
+题型 交互模式 判定方式 适用场景
+简答题、开放题、代码解释题、
+问答题 QA 抢答模式 教师手动判定
+课堂提问
+服务端自动判定，教师结束作答 单选题、课堂小测、知识点检
+选择题 CHOICE 全员作答模式
+后公布统计 查、正确率统计
+基础演示时优先保证问答题抢答闭环完整；选择题全员作答作为增强功能，用于体现服务端自动判分、个人结
+果反馈、教师端统计明细、LINQ 查询统计和数据库记录能力。
+课堂抢答与答题互动系统 - 设计文档 V4.1
+
+===== PAGE 3 =====
+三、课程知识点对应关系
+课程知识点 本系统体现方式
+C/S 架构 Server Console 为服务端，Teacher / Student WinForms 为客户端。
+TcpListener ClassroomBuzzerServer 使用 TcpListener 监听端口并接收客户端连接。
+TcpClient ClassroomBuzzerClient 使用 TcpClient 连接服务端。
+NetworkStream 连接建立后通过 NetworkStream 传输命令字符串。
+采用 WriteLineAsync / ReadLineAsync 按行收发消息，解决 TCP 无消息
+StreamReader / StreamWriter
+边界问题。
+多线程 / Task 服务端为每个客户端连接启动 Task，支持多个学生同时在线抢答或作答。
+问答题抢答时保护 firstBuzzer 等共享变量，保证每轮只产生一个第一抢答
+lock 并发控制
+者。
+ClassroomBuzzerClient 包含 LoginForm、TeacherForm、
+WinForms 控件 StudentForm 三个窗体，并提供题目、抢答、作答、排行榜
+和记录展示。
+服务端通过 DbContext 和 DbSet 操作用户、题目、抢答记录、作答记录
+EF Core
+和积分。
+LINQ 查询 查询登录用户、排行榜、抢答记录、选择题正确率和历史记录。
+数据库增删改查 注册用户、插入题目、插入记录、更新积分、查询排行榜、清空记录。
+四、总体架构设计
+系统采用两项目结构：控制台服务端 + 统一 WinForms 客户端。该结构保留课件案例中“服务端控制台 + 客户
+端窗体”的特点，同时通过客户端角色区分实现教师端可视化。
+ClassroomBuzzerSystem
+├─ ClassroomBuzzerServer // 控制台服务端：TcpListener + Task + EF Core + 业务判断
+└─ ClassroomBuzzerClient // WinForms 客户端：登录后分 Teacher / Student 角色界面
+课堂抢答与答题互动系统 - 设计文档 V4.1
+
+===== PAGE 4 =====
+项目 职责
+服务端控制台。负责 TCP 监听、多客户端连接管理、角色登录认
+ClassroomBuzzerServer 证、题目发布处理、抢答判定、选择题自动判分与结束作答、积
+分计算、EF Core 数据库访问和结果广播。
+统一 WinForms 客户端项目。包含 LoginForm、
+TeacherForm、StudentForm 三个窗体；登录时选择
+ClassroomBuzzerClient
+Teacher 或 Student 角色，登录成功后进入对应主窗体，并共
+享同一个 TcpClient 连接。
+架构原则：Client 负责界面显示、用户操作和命令发送；Server 负责业务判断、状态维护、数据库访问和结果
+广播。
+五、七个模块设计
+序号 模块名称 主要职责
+建立 TcpListener / TcpClient 连接，维护
+1 C/S 网络通信管理模块
+Teacher 与 Student 客户端连接。
+支持 Teacher / Student 两类角色登录，服务
+2 角色登录认证模块 端绑定连接对象身份，避免客户端伪造身
+份。
+Teacher Client 提交问答题或选择题；
+3 题库管理与题目发布模块 Server 插入 Question 表，生成 roundId 并
+广播题目。
+问答题显示抢答按钮并发送 BUZZ；选择题显
+4 学生抢答与作答交互模块
+示 A/B/C/D 并发送 SUBMIT_ANSWER。
+问答题由 Server 使用 roundId、
+RoundState 和 lock 判断第一抢答者；选择
+5 抢答判定与答案自动判分模块
+题由 Server 自动比对 CorrectAnswer，并在
+结束作答后公布统计。
+问答题根据 JUDGE 命令更新积分；选择题根
+6 积分统计与排行榜模块 据自动判分结果更新积分；Server 查询并广
+播排行榜。
+Server 使用 EF Core 与 LINQ 管理用户、题
+7 基于 EF Core 的数据访问与记录管理模块 目、抢答记录、选择题作答记录和登录日
+志。
+课堂抢答与答题互动系统 - 设计文档 V4.1
+
+===== PAGE 5 =====
+六、核心业务流程设计
+6.1 问答题抢答模式
+问答题适合简答题、开放题、代码解释题等场景。学生端只负责抢答，抢答成功后起立或口头回答，教师根据
+回答情况手动判定。
+6.2 选择题全员作答模式
+选择题适合课堂小测和知识点检查。所有学生都能选择 A/B/C/D 并提交，服务端根据题库中的正确答案自动判
+定。学生端只显示自己的作答结果，教师端显示全班提交明细和统计；教师点击“结束作答 / 公布统计”后，
+服务端统计提交人数、正确人数和正确率，并通知学生端本题已结束。
+课堂抢答与答题互动系统 - 设计文档 V4.1
+
+===== PAGE 6 =====
+6.3 轮次状态设计
+enum RoundState
+{
+WaitingQuestion, // 等待题目
+Buzzing, // 问答题：正在抢答
+Buzzed, // 问答题：已有学生抢答成功，等待教师判定
+Answering, // 选择题：正在作答
+Judged, // 问答题已判定
+Finished // 选择题结束作答并公布统计
+}
+七、通信协议设计
+系统采用字符串命令协议，每条消息一行，字段之间使用竖线 | 分隔。V4.1 继续采用问答题与选择题分开的简
+化协议格式；同时明确选择题结果反馈策略：个人对错只发送给本人，教师端接收作答明细和统计结果，其他
+学生不看到同学个人对错。
+命令 发送方 接收方 说明
+LOGIN|role|userNo|name|
+Client Server 教师/学生登录。
+password
+登录成功。Teacher 可忽略
+LOGIN_OK|role|name|score Server Client
+score。
+LOGIN_FAIL|reason Server Client 登录失败原因。
+PUBLISH_QUESTION|QA| Teacher Client Server 发布问答题请求。
+课堂抢答与答题互动系统 - 设计文档 V4.1
+
+===== PAGE 7 =====
+content|score
+PUBLISH_QUESTION|
+CHOICE|content|A|B|C|D| Teacher Client Server 发布选择题请求。
+correctAnswer|score
+QUESTION|roundId|
+questionId|QA|content| Server Student Client 广播问答题。
+score
+QUESTION|roundId|
+广播选择题，不下发正确答
+questionId|CHOICE| Server Student Client
+案。
+content|A|B|C|D|score
+问答题抢答。身份由服务端连
+BUZZ|roundId Student Client Server
+接对象决定。
+BUZZ_OK|roundId|message Server 抢答成功学生 通知学生抢答成功。
+BUZZ_FAIL|roundId|reason Server 抢答失败学生 通知学生抢答失败。
+BUZZ_RESULT|roundId|
+Server All Clients 广播问答题抢答成功者。
+studentName
+JUDGE|roundId|Correct/ 教师判定问答题抢答者回答是
+Teacher Client Server
+Wrong 否正确。
+ANSWER_RESULT|roundId|
+studentName|Correct/ Server All Clients 广播问答题现场判定结果。
+Wrong|scoreChange
+SUBMIT_ANSWER|roundId|
+Student Client Server 选择题提交答案。
+A/B/C/D
+CHOICE_RESULT|roundId|
+选择题只向本人反馈自己的作
+Correct/Wrong/Repeated| Server 提交答案学生
+答结果或重复提交提示。
+scoreChange|message
+ANSWER_DETAIL|roundId|
+studentNo|studentName|
+Server Teacher Client 教师端显示选择题作答明细。
+submitAnswer|Correct/
+Wrong|scoreChange
+教师结束选择题作答并公布统
+FINISH_ANSWER|roundId Teacher Client Server
+计。
+ANSWER_FINISHED| 通知学生本题作答已结束，等
+Server Student Client
+roundId|message 待下一题。
+ANSWER_STAT|roundId| Server Teacher Client 选择题最终统计结果。
+submittedCount|
+correctCount|accuracy
+SCORE_RANK|rankText Server All Clients 广播最新排行榜。
+ONLINE|onlineList Server All Clients 广播在线用户列表。
+课堂抢答与答题互动系统 - 设计文档 V4.1
+
+===== PAGE 8 =====
+八、服务端核心设计
+8.1 ClientConnection 连接对象
+class ClientConnection
+{
+public TcpClient TcpClient { get; }
+public StreamReader Reader { get; }
+public StreamWriter Writer { get; }
+public string Role { get; set; } = ""; // Teacher / Student
+public string UserNo { get; set; } = "";
+public string UserName { get; set; } = "";
+public ClientConnection(TcpClient tcpClient)
+{
+TcpClient = tcpClient;
+NetworkStream stream = tcpClient.GetStream();
+Reader = new StreamReader(stream, Encoding.UTF8);
+Writer = new StreamWriter(stream, Encoding.UTF8) { AutoFlush = true };
+}
+public Task SendAsync(string message) => Writer.WriteLineAsync(message);
+}
+8.2 服务端监听与多客户端处理
+private async Task StartServerAsync()
+{
+listener = new TcpListener(IPAddress.Any, 5000);
+listener.Start();
+while (true)
+{
+TcpClient tcpClient = await listener.AcceptTcpClientAsync();
+ClientConnection client = new ClientConnection(tcpClient);
+clients.Add(client);
+_ = Task.Run(() => HandleClientAsync(client));
+}
+}
+8.3 命令分发
+private async Task ProcessMessageAsync(ClientConnection client, string message)
+{
+string[] parts = message.Split('|');
+string command = parts[0];
+switch (command)
+{
+case "LOGIN": await HandleLoginAsync(client, parts); break;
+case "PUBLISH_QUESTION": await HandlePublishQuestionAsync(client, parts); break;
+课堂抢答与答题互动系统 - 设计文档 V4.1
+
+===== PAGE 9 =====
+case "BUZZ": await HandleBuzzAsync(client, parts); break;
+case "JUDGE": await HandleJudgeAsync(client, parts); break;
+case "SUBMIT_ANSWER": await HandleSubmitAnswerAsync(client, parts); break;
+case "FINISH_ANSWER": await HandleFinishAnswerAsync(client, parts); break;
+}
+}
+8.4 发布题目处理
+V4.1 采用简化后的协议格式：问答题与选择题分开解析，减少字段数量错误导致的 bug；选择题正确答案只保
+存在服务端数据库中，不下发给学生端。
+private async Task HandlePublishQuestionAsync(ClientConnection client, string[] parts)
+{
+if (client.Role != "Teacher")
+{
+await client.SendAsync("ERROR|无发布题目权限");
+return;
+}
+string type = parts[1]; // QA / CHOICE
+string content = parts[2];
+int score;
+var question = new Question
+{
+QuestionType = type,
+Content = content,
+CreatedTime = DateTime.Now
+};
+if (type == "QA")
+{
+score = int.Parse(parts[3]);
+}
+else if (type == "CHOICE")
+{
+question.OptionA = parts[3];
+question.OptionB = parts[4];
+question.OptionC = parts[5];
+question.OptionD = parts[6];
+question.CorrectAnswer = parts[7];
+score = int.Parse(parts[8]);
+}
+else
+{
+await client.SendAsync("ERROR|未知题型");
+return;
+}
+question.Score = score;
+using var db = new BuzzerDbContext();
+课堂抢答与答题互动系统 - 设计文档 V4.1
+
+===== PAGE 10 =====
+db.Questions.Add(question);
+db.SaveChanges();
+lock (roundLock)
+{
+currentRoundId++;
+currentQuestionId = question.Id;
+firstBuzzer = null;
+submittedStudents.Clear();
+currentState = type == "QA" ? RoundState.Buzzing : RoundState.Answering;
+}
+string msg = BuildQuestionMessage(currentRoundId, question);
+await BroadcastToStudentsAsync(msg);
+}
+8.5 题目广播消息构造
+private string BuildQuestionMessage(int roundId, Question question)
+{
+if (question.QuestionType == "QA")
+{
+return $"QUESTION|{roundId}|{question.Id}|QA|{question.Content}|{question.Score}";
+}
+return $"QUESTION|{roundId}|{question.Id}|CHOICE|{question.Content}|" +
+$"{question.OptionA}|{question.OptionB}|{question.OptionC}|{question.OptionD}|{question.Score}";
+}
+8.6 问答题抢答处理
+private async Task HandleBuzzAsync(ClientConnection client, string[] parts)
+{
+if (client.Role != "Student") return;
+int roundId = int.Parse(parts[1]);
+bool success = false;
+lock (roundLock)
+{
+if (roundId == currentRoundId &&
+currentState == RoundState.Buzzing &&
+firstBuzzer == null)
+{
+firstBuzzer = client;
+firstBuzzTime = DateTime.Now;
+currentState = RoundState.Buzzed;
+success = true;
+}
+}
+if (success)
+{
+await client.SendAsync($"BUZZ_OK|{roundId}|你抢答成功，请起立回答");
+课堂抢答与答题互动系统 - 设计文档 V4.1
+
+===== PAGE 11 =====
+await BroadcastAsync($"BUZZ_RESULT|{roundId}|{client.UserName}");
+}
+else
+{
+await client.SendAsync($"BUZZ_FAIL|{roundId}|抢答失败或本轮已结束");
+}
+}
+8.7 教师判定与抢答记录入库
+private async Task HandleJudgeAsync(ClientConnection client, string[] parts)
+{
+if (client.Role != "Teacher") return;
+int roundId = int.Parse(parts[1]);
+bool isCorrect = parts[2] == "Correct";
+ClientConnection? winner;
+lock (roundLock)
+{
+if (roundId != currentRoundId || currentState != RoundState.Buzzed) return;
+winner = firstBuzzer;
+currentState = RoundState.Judged;
+}
+if (winner == null) return;
+using var db = new BuzzerDbContext();
+var student = db.UserAccounts.FirstOrDefault(u => u.UserNo == winner.UserNo && u.Role == "Student");
+var question = db.Questions.FirstOrDefault(q => q.Id == currentQuestionId);
+int scoreChange = isCorrect && question != null ? question.Score : 0;
+if (student != null) student.TotalScore += scoreChange;
+db.BuzzRecords.Add(new BuzzRecord { RoundId = roundId, QuestionId = currentQuestionId,
+StudentNo = winner.UserNo, StudentName = winner.UserName, BuzzTime = firstBuzzTime,
+IsCorrect = isCorrect, ScoreChange = scoreChange });
+db.SaveChanges();
+await BroadcastAsync($"ANSWER_RESULT|{roundId}|{winner.UserName}|{parts[2]}|{scoreChange}");
+await BroadcastScoreRankAsync();
+}
+8.8 选择题提交与自动判分
+private async Task HandleSubmitAnswerAsync(ClientConnection client, string[] parts)
+{
+if (client.Role != "Student") return;
+int roundId = int.Parse(parts[1]);
+string submitAnswer = parts[2];
+bool invalidRound = false;
+bool alreadySubmitted = false;
+课堂抢答与答题互动系统 - 设计文档 V4.1
+
+===== PAGE 12 =====
+lock (roundLock)
+{
+if (roundId != currentRoundId || currentState != RoundState.Answering)
+{
+invalidRound = true;
+}
+else if (submittedStudents.Contains(client.UserNo))
+{
+alreadySubmitted = true;
+}
+else
+{
+submittedStudents.Add(client.UserNo);
+}
+}
+if (invalidRound)
+{
+await client.SendAsync($"CHOICE_RESULT|{roundId}|Wrong|0|当前不能提交答案");
+return;
+}
+if (alreadySubmitted)
+{
+await client.SendAsync($"CHOICE_RESULT|{roundId}|Repeated|0|你已经提交过答案");
+return;
+}
+using var db = new BuzzerDbContext();
+var question = db.Questions.FirstOrDefault(q => q.Id == currentQuestionId);
+if (question == null) return;
+bool isCorrect = submitAnswer.Trim().Equals(question.CorrectAnswer.Trim(),
+StringComparison.OrdinalIgnoreCase);
+int scoreChange = isCorrect ? question.Score : 0;
+var student = db.UserAccounts.FirstOrDefault(u => u.UserNo == client.UserNo && u.Role ==
+"Student");
+if (student != null && isCorrect) student.TotalScore += scoreChange;
+课堂抢答与答题互动系统 - 设计文档 V4.1
+
+===== PAGE 13 =====
+db.AnswerRecords.Add(new AnswerRecord { RoundId = roundId, QuestionId = currentQuestionId,
+StudentNo = client.UserNo, StudentName = client.UserName, SubmitAnswer = submitAnswer,
+IsCorrect = isCorrect, ScoreChange = scoreChange, SubmitTime = DateTime.Now });
+db.SaveChanges();
+string result = isCorrect ? "Correct" : "Wrong";
+await client.SendAsync($"CHOICE_RESULT|{roundId}|{result}|{scoreChange}|提交成功");
+await SendToTeachersAsync($"ANSWER_DETAIL|{roundId}|{client.UserNo}|{client.UserName}|
+{submitAnswer}|{result}|{scoreChange}");
+await BroadcastScoreRankAsync();
+}
+8.9 结束作答与公布统计
+选择题需要由教师主动结束作答，避免因部分学生未提交而一直停留在 Answering 状态。结束后服务端向教师
+端发送统计结果，并向学生端发送作答结束提示。
+private async Task HandleFinishAnswerAsync(ClientConnection client, string[] parts)
+{
+if (client.Role != "Teacher") return;
+int roundId = int.Parse(parts[1]);
+lock (roundLock)
+{
+if (roundId != currentRoundId || currentState != RoundState.Answering) return;
+currentState = RoundState.Finished;
+}
+using var db = new BuzzerDbContext();
+var records = db.AnswerRecords.Where(r => r.RoundId == roundId).ToList();
+int submittedCount = records.Count;
+int correctCount = records.Count(r => r.IsCorrect);
+double accuracy = submittedCount == 0 ? 0 : correctCount * 100.0 / submittedCount;
+await SendToTeachersAsync($"ANSWER_STAT|{roundId}|{submittedCount}|{correctCount}|
+{accuracy:F1}%");
+await BroadcastToStudentsAsync($"ANSWER_FINISHED|{roundId}|本题作答已结束，等待下一题");
+await BroadcastScoreRankAsync();
+}
+课堂抢答与答题互动系统 - 设计文档 V4.1
+
+===== PAGE 14 =====
+九、数据库与 EF Core 设计
+数据库访问全部放在 ClassroomBuzzerServer 项目中。Client 不直接连接数据库，所有数据读写都通过 TCP
+命令由 Server 统一处理。
+表名 主要字段 用途
+Id, Role, UserNo, UserName, Password, 保存教师和学生账号；学生使用 TotalScore 记
+UserAccounts
+TotalScore 录总积分。
+Id, QuestionType, Content, OptionA, OptionB,
+保存问答题和选择题。问答题选项和正确答案可
+Questions OptionC, OptionD, CorrectAnswer, Score,
+为空。
+CreatedTime
+Id, RoundId, QuestionId, StudentNo,
+BuzzRecords StudentName, BuzzTime, IsCorrect, 保存问答题抢答和教师判定结果。
+ScoreChange
+Id, RoundId, QuestionId, StudentNo,
+AnswerRecords StudentName, SubmitAnswer, IsCorrect, 保存选择题学生作答和自动判分结果。
+ScoreChange, SubmitTime
+Id, Role, UserNo, UserName, LoginTime,
+LoginLogs 保存用户登录日志，便于展示系统运行过程。
+IpAddress
+9.1 数据库结构变更说明
+V4.1 在 Questions 表中新增 QuestionType、OptionA、OptionB、OptionC、OptionD、CorrectAnswer 字
+段，并新增 AnswerRecords 表。开发测试阶段如果本地数据库已创建，直接修改模型类后可能出现字段不存在
+等错误。
+建议处理方式：在开发测试阶段可删除本地 LocalDB 测试数据库后重新生成；如果需要保留已有数据，则使用
+EF Core Migration 更新数据库结构。
+9.2 EF Core 模型类示例
+public class Question
+{
+public int Id { get; set; }
+public string QuestionType { get; set; } = ""; // QA / CHOICE
+public string Content { get; set; } = "";
+public string OptionA { get; set; } = "";
+public string OptionB { get; set; } = "";
+public string OptionC { get; set; } = "";
+public string OptionD { get; set; } = "";
+public string CorrectAnswer { get; set; } = "";
+public int Score { get; set; }
+public DateTime CreatedTime { get; set; }
+}
+public class AnswerRecord
+{
+public int Id { get; set; }
+public int RoundId { get; set; }
+public int QuestionId { get; set; }
+课堂抢答与答题互动系统 - 设计文档 V4.1
+
+===== PAGE 15 =====
+public string StudentNo { get; set; } = "";
+public string StudentName { get; set; } = "";
+public string SubmitAnswer { get; set; } = "";
+public bool IsCorrect { get; set; }
+public int ScoreChange { get; set; }
+public DateTime SubmitTime { get; set; }
+}
+9.3 DbContext 示例
+public class BuzzerDbContext : DbContext
+{
+public DbSet<UserAccount> UserAccounts { get; set; }
+public DbSet<Question> Questions { get; set; }
+public DbSet<BuzzRecord> BuzzRecords { get; set; }
+public DbSet<AnswerRecord> AnswerRecords { get; set; }
+public DbSet<LoginLog> LoginLogs { get; set; }
+protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+{
+optionsBuilder.UseSqlServer(
+@"Server=(localdb)\MSSQLLocalDB;Database=ClassroomBuzzerDb;Trusted_Connection=True;");
+}
+}
+9.4 LINQ 操作示例
+// 查询排行榜
+var ranks = db.UserAccounts
+.Where(u => u.Role == "Student")
+.OrderByDescending(u => u.TotalScore)
+.Select(u => new { u.UserNo, u.UserName, u.TotalScore })
+.ToList();
+// 统计选择题正确率
+var records = db.AnswerRecords.Where(r => r.RoundId == roundId).ToList();
+int submittedCount = records.Count;
+int correctCount = records.Count(r => r.IsCorrect);
+double accuracy = submittedCount == 0 ? 0 : correctCount * 100.0 / submittedCount;
+// 插入选择题作答记录
+db.AnswerRecords.Add(record);
+db.SaveChanges();
+课堂抢答与答题互动系统 - 设计文档 V4.1
+
+===== PAGE 16 =====
+十、客户端 UI 与窗体设计（V4.1）
+V4.1 继续采用一个 ClassroomBuzzerClient WinForms 项目，但在项目内部明确拆分为 LoginForm、
+TeacherForm、StudentForm 三个独立窗体。UI 设计不再停留在普通“表格 + 按钮”的管理界面，而是围绕课堂互
+动场景形成三个具有辨识度的画面：品牌化登录、教师实时课堂控制台、学生互动答题舞台。
+设计目标：在不改变 TCP C/S 架构和服务端集中业务处理原则的前提下，提升期末展示的视觉效果，同时保证所有
+界面均可使用 WinForms 标准控件、Chart 控件或 GDI+ 绘制实现。
+10.1 视觉定位与总体原则
+ 品牌名称：窗体内部主标题统一显示“课答通”；Form 的 Text 属性显示完整系统名称及角色。
+ 教师端定位为“实时课堂控制台”，突出发布、控制、数据统计和全班状态；主色使用青绿色。
+ 学生端定位为“互动答题舞台”，突出当前题目、立即抢答或提交答案、个人状态和排名；主色使用蓝色。
+ Server Console 继续显示系统级日志；教师端只显示“课堂动态”，学生端只显示“课堂消息”。
+ 避免大面积渐变、夸张发光和无意义导航栏；重点使用清晰层级、留白、卡片、数据可视化和状态反馈。
+10.2 客户端窗体结构与 VS 设计器对应关系
+“统一 WinForms 客户端”表示只有一个 ClassroomBuzzerClient 项目，并不表示只能有一个 Form1。V4.1 建议将
+原 Form1 重命名为 LoginForm，并新增 TeacherForm 与 StudentForm。打开不同的 .cs [设计] 标签时，Visual
+Studio WinForms 设计器显示对应窗体。
+文件 / 窗体 Form Text 属性 主要职责 视觉定位
+输入服务器地址、端口、角
+品牌化登录界面，青蓝综合
+LoginForm.cs [设计] 课堂抢答与答题互动系统 色、账号、姓名和密码；发送
+色。
+LOGIN。
+发布题目、判题、结束作答、
+课堂抢答与答题互动系统 - 教
+TeacherForm.cs [设计] 查看统计、排行榜和课堂动 实时课堂控制台，青绿色。
+师端
+态。
+课堂抢答与答题互动系统 - 学 接收题目、抢答或作答、查看
+StudentForm.cs [设计] 互动答题舞台，蓝色。
+生端 个人结果、排名和课堂消息。
+封装 TcpClient、
+StreamReader、
+ClientService.cs 非窗体 三个窗体共享同一通信连接。
+StreamWriter、消息接收和
+发送。
+推荐项目结构：
+ClassroomBuzzerClient
+├─ LoginForm.cs // 登录窗体
+├─ TeacherForm.cs // 教师端主窗体
+├─ StudentForm.cs // 学生端主窗体
+├─ ClientService.cs // TcpClient 通信服务
+└─ Program.cs // 程序入口
+课堂抢答与答题互动系统 - 设计文档 V4.1
+
+===== PAGE 17 =====
+10.3 LoginForm 登录窗体设计
+LoginForm 是系统第一印象，只负责连接服务器和登录认证。登录成功前不应显示在线用户、排行榜、答题记录或
+当前题目。V4.1 使用左右分栏：左侧展示“课答通”品牌与系统特点，右侧展示连接和登录表单。
+ 左侧品牌区：课答通、完整系统名称、问答题抢答 / 选择题作答 / 实时统计三个特点。
+ 右侧登录区：服务器 IP、端口、教师 / 学生身份、账号或学号、姓名、密码、连接并登录按钮。
+ 登录状态只显示“未连接、连接中、登录成功、登录失败”等简洁反馈。
+ 登录成功后将同一个 ClientService 传入 TeacherForm 或 StudentForm，并隐藏 LoginForm。
+图 10-1 V4.1 LoginForm 品牌化登录窗体示意图
+10.4 TeacherForm 教师实时课堂控制台设计
+TeacherForm 是教师端的核心展示界面。它不采用模板化的大型左侧导航栏，而使用单页控制台布局，让教师在一
+个窗体中完成发布、判题、统计和查看状态。视觉中心不再是输入表单，而是“实时课堂互动大屏”。
+ 顶部概览卡片：当前轮次、当前题型、在线人数、已提交人数、当前状态。
+ 左侧题目发布区：题型、题目内容、分值、A/B/C/D、正确答案和发布按钮；根据题型显示或隐藏选项。
+ 中间实时课堂互动大屏：显示当前题目、提交进度、选项分布、正确率或抢答成功者。
+ 右侧辅助区：排行榜 TOP 3、课堂动态、在线用户或答题明细。
+ 问答题模式显示“回答正确 / 回答错误”；选择题模式显示“结束作答 / 公布统计”。
+课堂抢答与答题互动系统 - 设计文档 V4.1
+
+===== PAGE 18 =====
+图 10-2 V4.1 TeacherForm 实时课堂控制台示意图
+当前题型 实时大屏重点内容 主要操作按钮
+当前题目、等待抢答状态、当前抢答者 发布题目、回答正确、回答错误、重置
+问答题 QA
+大卡片、教师判定结果。 本轮
+当前题目、提交进度、A/B/C/D 人数分
+选择题 CHOICE 发布题目、结束作答、公布统计
+布、正确率、作答统计。
+10.5 StudentForm 学生互动答题舞台设计
+StudentForm 的信息量应少于 TeacherForm，重点突出“我现在要做什么”。问答题与选择题共用同一主窗体，但
+通过面板显隐切换交互方式。
+ 顶部显示学生姓名、学号、当前积分和连接状态。
+ 主区域使用大号题目卡片，并显示当前轮次、题型、分值和倒计时。
+ 问答题模式突出大号“立即抢答”按钮，抢答成功后提示学生起立或口头回答。
+ 选择题模式显示 A/B/C/D 选项卡和“提交答案”按钮；每位学生仅可提交一次。
+ 右侧显示我的状态、实时排行榜和个人排名；底部显示简洁课堂消息。
+课堂抢答与答题互动系统 - 设计文档 V4.1
+
+===== PAGE 19 =====
+图 10-3 V4.1 StudentForm 互动答题舞台示意图
+题型 学生端提示 主要可见控件
+请点击“立即抢答”，抢答成功后起立 当前题目、倒计时、立即抢答、个人状
+问答题 QA
+回答，由教师判定对错。 态、排行榜、课堂消息
+请选择 A/B/C/D 中的一个选项并提交， 当前题目、倒计时、四个选项、提交答
+选择题 CHOICE
+系统将自动判定。 案、本人结果、排行榜、课堂消息
+10.6 UI 可实现性与 WinForms 控件方案
+V4.1 的视觉增强仍然采用 WinForms 技术实现，不需要改为 Web 项目，也不要求复杂第三方 UI 框架。建议先使用
+标准控件完成布局和功能，再逐步增加自定义绘制。
+视觉组件 推荐实现方式 说明
+使用 Dock、Anchor 和统一内边距形成
+卡片与分区 Panel / GroupBox / TableLayoutPanel
+清晰层级。
+圆角与轻微阴影 Panel 的 Paint 事件 + GraphicsPath 只做少量装饰，避免影响性能。
+根据 submittedCount / onlineCount 更
+提交进度条 ProgressBar 或自定义 Panel
+新。
+选项分布图 Chart 控件或 GDI+ 柱状图 教师端选择题展示 A/B/C/D 人数。
+课堂抢答与答题互动系统 - 设计文档 V4.1
+
+===== PAGE 20 =====
+视觉组件 推荐实现方式 说明
+正确率圆环图 Chart Doughnut 或 Paint 绘制圆弧 教师端展示选择题统计。
+倒计时 Timer + Label / 自绘圆环 学生端突出答题节奏。
+排行榜 DataGridView 美化或自定义前三名卡片 教师端与学生端均可展示。
+题型切换 Panel.Visible / Enabled QA 与 CHOICE 使用不同交互面板。
+10.7 窗体切换与通信连接生命周期
+三个窗体必须共享同一个 ClientService。LoginForm 登录成功后不能重新创建 TcpClient，否则会产生重复连接、
+身份丢失或消息接收冲突。
+Application.Run(new LoginForm());
+// LoginForm 收到 LOGIN_OK 后
+if (role == "Teacher")
+{
+var teacherForm = new TeacherForm(clientService);
+teacherForm.Show();
+}
+else
+{
+var studentForm = new StudentForm(clientService);
+studentForm.Show();
+}
+this.Hide();
+ClientService 在后台接收消息时，更新 WinForms 控件应使用 Invoke / BeginInvoke，避免跨线程访问控件异常；
+窗体关闭时统一断开连接并释放 StreamReader、StreamWriter 和 TcpClient。
+10.8 客户端记录区域与 Server Console
+位置 区域名称 显示内容
+TCP 监听、客户端连接、登录、命令解
+Server Console 系统日志
+析、EF Core 写入、广播结果。
+发布题目、抢答成功、教师判定、结束
+TeacherForm 课堂动态
+作答、提交人数和统计结果。
+登录成功、收到题目、抢答结果、本人
+StudentForm 课堂消息
+作答结果、作答结束提示和积分变化。
+10.9 界面适配与展示建议
+ 窗体设置合理的 MinimumSize，并使用 Dock / Anchor 保证缩放后核心区域不被遮挡。
+ 建议设置 AutoScaleMode = Dpi，避免高 DPI 环境下控件错位。
+ 先保证登录、通信、问答题和选择题流程稳定，再添加图表、圆角、阴影和动画。
+课堂抢答与答题互动系统 - 设计文档 V4.1
+
+===== PAGE 21 =====
+ 答辩时同时展示 TeacherForm、多个 StudentForm 与 Server Console，形成完整 C/S 运行画面。
+十一、实际开发顺序建议
+为了降低开发风险，V4.1 建议先完成核心问答题抢答流程，再逐步加入选择题全员作答功能。
+优先级 开发内容 说明
+完成登录、发布问答题、学生抢答、教师判
+1 稳定问答题抢答流程
+定、积分更新、BuzzRecord 入库。
+Teacher Client 使用“操作记录”，Student
+2 客户端记录区域调整 Client 使用“消息记录”，Server Console
+使用“系统日志”。
+让 Questions 表和协议能区分 QA 与
+3 增加 QuestionType 字段
+CHOICE。
+教师端根据题型显示或隐藏 A/B/C/D、正确
+4 增加选择题发布 UI
+答案输入框。
+学生端收到 CHOICE 后显示选项，提交
+5 增加学生选择和提交
+SUBMIT_ANSWER|roundId|answer。
+Server 比对 CorrectAnswer，更新积分，插
+6 实现自动判分和记录
+入 AnswerRecord。
+Teacher 发送 FINISH_ANSWER，
+Server 向教师端发送
+7 实现结束作答和统计
+ANSWER_STAT，向学生端发送
+ANSWER_FINISHED。
+完成 LoginForm、TeacherForm、
+8 三窗体 UI 实现与展示排练 StudentForm；增加课堂数据可视化，
+并准备一机多客户端演示。
+十二、展示方案
+展示时可在一台电脑上完成完整闭环，也可以在同一网络环境下使用两台电脑演示。
+12.1 单机演示
+ 启动 ClassroomBuzzerServer 控制台服务端，监听 5000 端口。
+ 启动 ClassroomBuzzerClient，一个实例登录为 Teacher。
+ 再启动 ClassroomBuzzerClient 两到三个实例，分别登录为 Student。
+ 演示问答题：Teacher 发布问答题，Student 点击抢答，Server 判断第一抢答者，Teacher 判定正确或错误。
+ 演示选择题：Teacher 发布选择题，Student 选择 A/B/C/D 并提交，Teacher 点击结束作答，Server 自动统计
+正确率。
+ 查看排行榜、操作记录、消息记录和 Server Console 系统日志。
+12.2 网络环境演示
+ Server 在一台电脑启动，监听 5000 端口。
+课堂抢答与答题互动系统 - 设计文档 V4.1
+
+===== PAGE 22 =====
+ Teacher / Student Client 在同一网络环境下连接 Server 的 IP 地址。
+ 按相同流程完成问答题抢答和选择题全员作答展示。
+十三、总结
+V4.1 版本最终确定采用 Server Console + Multi-Form Role-based WinForms Client 架构。该结构既贴合课件中的
+C/S 网络应用开发案例，又兼顾期末展示的可视化效果。Server Console 负责 TcpListener 监听、多客户端 Task 处
+理、问答题抢答判定、选择题自动判分、轮次状态维护和 EF Core 数据库访问；ClassroomBuzzerClient 包含
+LoginForm、TeacherForm、StudentForm 三个窗体，并通过 ClientService 共享同一个 TcpClient 连接。教师端
+采用实时课堂控制台，学生端采用互动答题舞台，选择题结果反馈继续遵循“本人可见、教师可统计、学生不互相暴
+露对错”的策略。
+Server Console 负责 TcpListener 监听、多客户端 Task 处理、轮次状态维护、抢答判定、选择题自动判分、
+结束作答统计和 EF Core 数据库访问；WinForms Client 通过 TcpClient 连接服务端，并根据 Teacher /
+Student 角色显示不同界面。系统完整体现了 TcpClient、TcpListener、
+NetworkStream、StreamReader/StreamWriter、多线程/Task、lock 并发控制、WinForms、LINQ 与
+Entity Framework Core 等课程核心知识点。
+课堂抢答与答题互动系统 - 设计文档 V4.1
