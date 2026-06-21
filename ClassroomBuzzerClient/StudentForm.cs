@@ -287,6 +287,8 @@ public partial class StudentForm : Form
         lblResult.Text = $"本轮结果：{result}";
         lblRoundScore.Text = $"本轮得分：{parts[3]} 分";
         SetChoiceEnabled(false);
+        countdownTimer.Stop();
+        lblCountdown.Text = "--";
         AddMessage(text);
     }
 
@@ -301,6 +303,7 @@ public partial class StudentForm : Form
         lblResult.Text = "本轮结果：作答结束";
         SetChoiceEnabled(false);
         countdownTimer.Stop();
+        lblCountdown.Text = "--";
         AddMessage(parts[2]);
     }
 

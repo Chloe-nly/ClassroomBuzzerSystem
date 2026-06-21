@@ -513,9 +513,9 @@ public partial class TeacherForm
         screenLayout.RowCount = 5;
         screenLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
         screenLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 34F));
-        screenLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 210F));
+        screenLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 230F));
         screenLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));
-        screenLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 72F));
+        screenLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 52F));
         // 
         // screen header
         // 
@@ -578,7 +578,7 @@ public partial class TeacherForm
         statLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26F));
         statLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
         statLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 38F));
-        ConfigureCaption(lblSubmitCaption, "选择题提交进度");
+        ConfigureCaption(lblSubmitCaption, "学生提交进度");
         submitLayout.ColumnCount = 2;
         submitLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         submitLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 104F));
@@ -590,7 +590,7 @@ public partial class TeacherForm
         submitLayout.RowCount = 1;
         submitLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
         progressSubmit.Dock = DockStyle.Fill;
-        progressSubmit.Margin = new Padding(0, 6, 10, 6);
+        progressSubmit.Margin = new Padding(0, 4, 10, 4);
         progressSubmit.Name = "progressSubmit";
         lblSubmitProgress.Dock = DockStyle.Fill;
         lblSubmitProgress.Font = ClientUi.Font(10F, FontStyle.Bold);
@@ -644,6 +644,7 @@ public partial class TeacherForm
         actionPanel.Dock = DockStyle.Fill;
         actionPanel.Margin = new Padding(0, 6, 0, 0);
         actionPanel.Name = "actionPanel";
+        actionPanel.Padding = Padding.Empty;
         actionLayout.ColumnCount = 2;
         actionLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
         actionLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
@@ -662,7 +663,7 @@ public partial class TeacherForm
         btnJudgeWrong.Dock = DockStyle.Fill;
         btnJudgeWrong.Margin = new Padding(8, 0, 0, 0);
         btnJudgeWrong.Click += BtnJudgeWrong_Click;
-        ConfigureButton(btnFinishAnswer, "btnFinishAnswer", "结束作答 / 公布统计", ClientUi.TeacherAccentDark, Color.White, 12F);
+        ConfigureButton(btnFinishAnswer, "btnFinishAnswer", "结束答题", ClientUi.TeacherAccentDark, Color.White, 12F);
         btnFinishAnswer.Dock = DockStyle.Fill;
         btnFinishAnswer.Margin = Padding.Empty;
         btnFinishAnswer.Visible = false;
@@ -923,7 +924,7 @@ public partial class TeacherForm
             TextAlign = ContentAlignment.MiddleCenter
         };
         bar.Dock = DockStyle.Fill;
-        bar.Margin = new Padding(0, 5, 8, 5);
+        bar.Margin = new Padding(0, 5, 46, 5);
         bar.Maximum = 100;
         bar.Name = barName;
         countLabel.Dock = DockStyle.Fill;

@@ -8,6 +8,7 @@ public partial class TeacherForm : Form
     private bool choiceRoundOpen;
     private bool isClosing;
     private int onlineCount;
+    private int studentCount;
     private int submittedCount;
     private int correctCount;
     private readonly Dictionary<string, int> optionCounts = new()
@@ -261,6 +262,10 @@ public partial class TeacherForm : Form
         onlineCount = string.IsNullOrWhiteSpace(data)
             ? 0
             : data.Split(';', StringSplitOptions.RemoveEmptyEntries).Length;
+        studentCount = string.IsNullOrWhiteSpace(data)
+            ? 0
+            : data.Split(';', StringSplitOptions.RemoveEmptyEntries)
+                .Count(item => item.Split(':', 3).Length >= 3 && item.StartsWith("Student:", StringComparison.Ordinal));
         lblOnlineCount.Text = $"{onlineCount} 人";
         UpdateSubmitProgress();
     }
@@ -277,12 +282,13 @@ public partial class TeacherForm : Form
         submittedCount = 0;
         correctCount = 0;
         ResetOptionCounts();
+        ApplyScreenModeUi(currentQuestionType == "CHOICE");
 
         lblRound.Text = $"Round #{roundId}";
         lblQuestionType.Text = currentQuestionType == "CHOICE" ? "选择题" : "问答题";
         lblSubmittedCount.Text = "0";
         txtCurrentQuestion.Text = parts[4];
-        lblCurrentBuzzer.Text = currentQuestionType == "CHOICE" ? "无需抢答" : "等待抢答";
+        lblCurrentBuzzer.Text = currentQuestionType == "CHOICE" ? string.Empty : "等待抢答";
         lblOverviewBuzzer.Text = lblCurrentBuzzer.Text;
         lblAccuracy.Text = "--";
         UpdateOptionBars();
@@ -418,11 +424,13 @@ public partial class TeacherForm : Form
             publishLayout.RowStyles[5].Height = isChoice ? 260F : 0F;
         }
 
+        actionLayout.Visible = !isChoice;
         btnJudgeCorrect.Visible = !isChoice;
         btnJudgeWrong.Visible = !isChoice;
         btnFinishAnswer.Visible = isChoice;
+        ApplyScreenModeUi(isChoice);
         lblPublishHint.Text = isChoice
-            ? "选择题：填写四个选项和正确答案，学生全员作答，系统自动判定。"
+            ? string.Empty
             : "问答题：学生抢答成功后起立或口头回答，教师手动判定。";
 
         if (!choiceRoundOpen)
@@ -431,8 +439,38 @@ public partial class TeacherForm : Form
         }
     }
 
+    private void ApplyScreenModeUi(bool isChoice)
+    {
+        lblSubmitCaption.Visible = isChoice;
+        submitLayout.Visible = isChoice;
+        lblDistributionCaption.Visible = isChoice;
+        optionLayout.Visible = isChoice;
+        lblAccuracy.Visible = isChoice;
+        buzzerLayout.Visible = !isChoice;
+
+        if (statLayout.RowStyles.Count < 5)
+        {
+            return;
+        }
+
+        statLayout.RowStyles[0].SizeType = SizeType.Absolute;
+        statLayout.RowStyles[0].Height = isChoice ? 32F : 0F;
+        statLayout.RowStyles[1].SizeType = SizeType.Absolute;
+        statLayout.RowStyles[1].Height = isChoice ? 46F : 0F;
+        statLayout.RowStyles[2].SizeType = SizeType.Absolute;
+        statLayout.RowStyles[2].Height = isChoice ? 32F : 0F;
+        statLayout.RowStyles[3].SizeType = isChoice ? SizeType.Percent : SizeType.Absolute;
+        statLayout.RowStyles[3].Height = isChoice ? 100F : 0F;
+        statLayout.RowStyles[4].SizeType = isChoice ? SizeType.Absolute : SizeType.Percent;
+        statLayout.RowStyles[4].Height = isChoice ? 0F : 100F;
+    }
+
     private void ResetClassroomScreen()
     {
+        onlineCount = 0;
+        studentCount = 0;
+        submittedCount = 0;
+        correctCount = 0;
         lblRound.Text = "Round --";
         lblQuestionType.Text = "未开始";
         lblOnlineCount.Text = "0 人";
@@ -460,7 +498,7 @@ public partial class TeacherForm : Form
 
     private void UpdateSubmitProgress()
     {
-        int denominator = Math.Max(onlineCount, submittedCount);
+        int denominator = studentCount;
         int percent = denominator == 0 ? 0 : Math.Clamp(submittedCount * 100 / denominator, 0, 100);
         progressSubmit.Value = percent;
         lblSubmitProgress.Text = denominator == 0 ? "0 / 0" : $"{submittedCount} / {denominator}";
