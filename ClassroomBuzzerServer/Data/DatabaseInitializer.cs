@@ -17,7 +17,7 @@ internal static class DatabaseInitializer
             {
                 Role = "Teacher",
                 UserNo = "teacher001",
-                UserName = "牛蕾媛",
+                UserName = "王老师",
                 Password = "123456",
                 TotalScore = 0
             });

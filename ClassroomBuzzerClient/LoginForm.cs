@@ -24,7 +24,7 @@ public partial class LoginForm : Form
         if (teacher)
         {
             txtUserNo.Text = "teacher001";
-            txtUserName.Text = "牛蕾媛";
+            txtUserName.Text = "王老师";
             txtPassword.Text = "123456";
             return;
         }
